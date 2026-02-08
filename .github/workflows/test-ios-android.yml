@@ -1,0 +1,179 @@
+name: Test iOS & Android
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:  # Manual trigger
+
+jobs:
+  test-ios:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+      
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '18'
+          cache: 'npm'
+      
+      - name: Install dependencies
+        run: npm ci
+      
+      - name: Install CocoaPods
+        run: |
+          cd ios
+          pod install
+          cd ..
+      
+      - name: List available simulators
+        run: xcrun simctl list devices available
+      
+      - name: Build and run iOS app
+        run: |
+          # Start the Metro bundler in background
+          npx react-native start &
+          METRO_PID=$!
+          sleep 10
+          
+          # Build for simulator
+          cd ios
+          xcodebuild -workspace BiohackerTemp.xcworkspace \
+            -scheme BiohackerTemp \
+            -configuration Debug \
+            -sdk iphonesimulator \
+            -derivedDataPath build \
+            -destination 'platform=iOS Simulator,name=iPhone 15,OS=latest' \
+            build
+          cd ..
+          
+          # Boot simulator
+          xcrun simctl boot "iPhone 15" || true
+          sleep 5
+          
+          # Install app
+          xcrun simctl install booted ios/build/Build/Products/Debug-iphonesimulator/BiohackerTemp.app
+          
+          # Launch app
+          xcrun simctl launch booted ai.wintermute.biohacker
+          
+          # Wait for app to load
+          sleep 30
+          
+          # Keep Metro running for screenshots
+          kill $METRO_PID || true
+      
+      - name: Take screenshots
+        run: |
+          mkdir -p screenshots/ios
+          
+          # Take initial screenshot (home screen)
+          xcrun simctl io booted screenshot screenshots/ios/01-home.png
+          sleep 2
+          
+          # Note: Without E2E framework, manual navigation isn't possible
+          # We'll capture what we can from the home screen
+          
+          echo "✅ iOS screenshots captured"
+          ls -lah screenshots/ios/
+      
+      - name: Upload iOS screenshots
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ios-screenshots
+          path: screenshots/ios/
+      
+      - name: Upload iOS build logs
+        uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: ios-build-logs
+          path: ios/build/Logs/
+
+  test-android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+      
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '18'
+          cache: 'npm'
+      
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+      
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+      
+      - name: Install dependencies
+        run: npm ci
+      
+      - name: Build Android APK
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug --stacktrace
+          cd ..
+      
+      - name: Start emulator and test
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 29
+          target: default
+          arch: x86_64
+          profile: Nexus 6
+          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: |
+            # Start Metro bundler in background
+            npx react-native start &
+            METRO_PID=$!
+            sleep 15
+            
+            # Install APK
+            adb install android/app/build/outputs/apk/debug/app-debug.apk
+            
+            # Launch app
+            adb shell am start -n com.biohacker/.MainActivity
+            
+            # Wait for app to load
+            sleep 30
+            
+            # Create screenshot directory
+            mkdir -p screenshots/android
+            
+            # Take screenshots
+            adb exec-out screencap -p > screenshots/android/01-home.png
+            sleep 2
+            
+            echo "✅ Android screenshots captured"
+            ls -lah screenshots/android/
+            
+            # Stop Metro
+            kill $METRO_PID || true
+      
+      - name: Upload Android screenshots
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-screenshots
+          path: screenshots/android/
+      
+      - name: Upload Android APK
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk

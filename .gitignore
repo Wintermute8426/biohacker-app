@@ -1,0 +1,54 @@
+# OSX
+.DS_Store
+
+# Node
+node_modules/
+npm-debug.log
+yarn-error.log
+
+# React Native
+ios/Pods/
+ios/build/
+android/app/build/
+android/.gradle/
+
+# Xcode
+*.pbxuser
+*.xcworkspace
+!default.xcworkspace
+xcuserdata/
+*.moved-aside
+DerivedData/
+
+# Android
+*.iml
+.gradle/
+local.properties
+*.apk
+*.ap_
+*.aab
+
+# Bundle
+*.jsbundle
+
+# CocoaPods
+/ios/Pods/
+
+# Environment
+.env
+.env.local
+.env.*.local
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# Testing
+coverage/
+
+# Misc
+.expo/
+.expo-shared/
